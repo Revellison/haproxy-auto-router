@@ -64,8 +64,15 @@ awk -v rules="$tmp/rules" -v backends="$tmp/backends" '
         sni = tolower(route[1])
         target = route[2]
         port = route[3]
-        wildcard = sni ~ /^\*\./
-        name = wildcard ? substr(sni, 3) : sni
+        suffix_wildcard = sni ~ /^\*\./
+        prefix_wildcard = sni ~ /\.\*$/
+        if (suffix_wildcard) {
+            name = substr(sni, 3)
+        } else if (prefix_wildcard) {
+            name = substr(sni, 1, length(sni) - 2)
+        } else {
+            name = sni
+        }
         if (sni != "*" && !hostname(name)) fail("invalid SNI name or wildcard")
         if (!target_host(target)) fail("invalid backend IPv4 address or hostname")
         if (port !~ /^[0-9]+$/ || port < 1 || port > 65535) fail("port must be 1..65535")
@@ -74,8 +81,10 @@ awk -v rules="$tmp/rules" -v backends="$tmp/backends" '
         backend = "be_" ++count
         if (sni == "*") {
             fallback = backend
-        } else if (wildcard) {
+        } else if (suffix_wildcard) {
             printf "    use_backend %s if { req.ssl_sni -m end -i .%s } !{ req.ssl_sni -m beg . }\n", backend, name > rules
+        } else if (prefix_wildcard) {
+            printf "    use_backend %s if { req.ssl_sni -m beg -i %s. } !{ req.ssl_sni -m str -i %s. }\n", backend, name, name > rules
         } else {
             printf "    use_backend %s if { req.ssl_sni -m str -i %s }\n", backend, name > rules
         }
